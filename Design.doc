@@ -1,0 +1,41 @@
+CS498 HomeWork3 Ning Wei ningwei3@Illinois.edu
+
+Part 1: Wide-Column Schema Design & Sharding
+
+1.Row Key & Sharding
+
+For this dataset, I will use a hash row key based on VIN, such as hash(VIN) + "_" + VIN. The VIN itself is unique. However, if the VIN is directly used, records with similar prefixes may be assigned to adjacent ranges, thereby leading to uneven data distribution. By adding a hash prefix at the front, data can be more evenly distributed among different nodes, thereby avoiding hotspotting and improving write scalability. This choice is good for write distribution, but it reduces the efficiency of querying by City or Make because those attributes are not part of the row key. Queries by City or Make would therefore require a scan or a secondary indexing strategy rather than direct row-key lookup.
+
+2.Column Families
+
+I will divide this dataset into three column families: vehicle_info (such as VIN, Make, Model, Model Year, EV type), location_info (such as City, County, State, Postal Code), and utility_policy_info (such as CAFV qualifications, power companies, etc. This grouping method is based on common access patterns of data. For instance, vehicle attributes are usually queried together, while geographic information is often used for location analysis. Through such column family division, the system only needs to read the relevant column families when querying, without having to load all the data, thereby reducing unnecessary I/O overhead and improving the performance of distributed reading.
+
+3. Horizontal Scaling
+
+Hash sharding keys (such as hashing the VIN) can evenly distribute data to each node, thereby enhancing load balancing capabilities and avoiding hot spot issues, especially suitable for scenarios with a large number of writes. However, its drawback is that the query routing efficiency is relatively low because the relevant data will be scattered across multiple shards. In contrast, range-based sharding keys (such as Model Year) can store relevant data together, thereby improving the efficiency of range queries and analytical type queries. However, this approach may lead to data skeaking and hotspot issues. For instance, when the data access volume is larger in certain years, it may be concentrated on a few nodes. Overall, hash sharding is more suitable for enhancing the overall balance of the system, while range sharding is more appropriate for optimizing the query efficiency based on ordered fields.
+
+Part 4: Performance Analysis
+
+1.Latency Measurement
+To evaluate the performance difference between different write concerns, I measured the response time of 50 requests to both /insert-fast and /insert-safe.
+The results are as follows:
+
+Average latency for /insert-fast: 10.47 ms
+
+Average latency for /insert-safe: 20.44 ms
+
+
+Additionally, /insert-fast had a latency range of 7.42 ms to 28.61 ms, while /insert-safe ranged from 9.60 ms to 481.33 ms, with one noticeable outlier in the safe write case.
+
+2. Analysis
+The delay difference mainly stems from the different write-consistent configurations. /insert-fast uses w=1, and only the primary node needs to confirm the write to return success, thus resulting in lower latency.
+
+In contrast, /insert-safe uses w="majority", requiring that the majority of replica nodes confirm the write before returning success. This will introduce additional network communication and replication overhead, thereby increasing latency. Meanwhile, the high latency (481.33ms) that occurred during the test also reflects the possible instability that may arise when waiting for confirmation from multiple nodes.
+
+This reflects the classic trade-off in distributed systems: reducing consistency requirements can lead to lower latency, while stronger consistency demands more coordination, thereby increasing response time. From a CAP theorem perspective, under network partitions a system often has to make a trade-off between stronger consistency and higher availability. Choosing w=1 favors availability and lower latency, while choosing w="majority" favors stronger consistency and durability.
+
+3. Real-World Scenario
+
+In practical applications, when performance is more important than the complete reliability of data, a fast write strategy similar to w=1 may be intentionally chosen. For instance, in log systems, user behavior tracking, or real-time clickstream analysis, a small amount of data loss is usually acceptable because such data is often redundant or not critical. In these scenarios, lower latency and higher throughput are more important than complete consistency. During a temporary network partition, this choice also aligns with preferring availability over stronger consistency.
+
+In scenarios such as financial transactions, order processing or medical records, data loss is unacceptable, so a highly reliable write method like w="majority" must be used. Such systems pay more attention to the consistency and reliability of data rather than performance.
